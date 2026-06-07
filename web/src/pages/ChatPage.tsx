@@ -40,10 +40,12 @@ function buildWsUrl(
   token: string,
   resume: string | null,
   channel: string,
+  profile: string | null,
 ): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const qs = new URLSearchParams({ token, channel });
   if (resume) qs.set("resume", resume);
+  if (profile) qs.set("profile", profile);
   return `${proto}//${window.location.host}/api/pty?${qs.toString()}`;
 }
 
@@ -155,7 +157,12 @@ export default function ChatPage({ isActive = true }: { isActive?: boolean }) {
   // treat the current resume target as part of the PTY identity and rebuild the
   // terminal session when it changes.
   const resumeParam = searchParams.get("resume");
-  const channel = useMemo(() => generateChannelId(), [resumeParam]);
+  const profileParam = searchParams.get("profile");
+  const activeRoom = profileParam === "wealth-lab" ? "wealth-lab" : "default";
+  const channel = useMemo(
+    () => generateChannelId(),
+    [resumeParam, profileParam],
+  );
 
   useEffect(() => {
     if (!resumeParam) return;
@@ -262,6 +269,17 @@ export default function ChatPage({ isActive = true }: { isActive?: boolean }) {
     if (copyResetRef.current) clearTimeout(copyResetRef.current);
     copyResetRef.current = setTimeout(() => setCopyState("idle"), 1500);
     termRef.current?.focus();
+  };
+
+  const switchRoom = (profile: "default" | "wealth-lab") => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("resume");
+    if (profile === "wealth-lab") {
+      next.set("profile", "wealth-lab");
+    } else {
+      next.delete("profile");
+    }
+    setSearchParams(next, { replace: false });
   };
 
   useEffect(() => {
@@ -552,7 +570,7 @@ export default function ChatPage({ isActive = true }: { isActive?: boolean }) {
     });
 
     // WebSocket
-    const url = buildWsUrl(token, resumeParam, channel);
+    const url = buildWsUrl(token, resumeParam, channel, profileParam);
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
@@ -657,7 +675,7 @@ export default function ChatPage({ isActive = true }: { isActive?: boolean }) {
         copyResetRef.current = null;
       }
     };
-  }, [channel, resumeParam]);
+  }, [channel, resumeParam, profileParam]);
 
   // When the user returns to the chat tab (isActive: false → true), the
   // terminal host just transitioned from display:none to display:flex.
@@ -799,6 +817,50 @@ export default function ChatPage({ isActive = true }: { isActive?: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-2 normal-case">
       <PluginSlot name="chat:top" />
       {mobileModelToolsPortal}
+
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border border-current/15 bg-black/10 px-2.5 py-2 text-midground/80">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-[0.68rem] tracking-[0.12em] text-midground/50">
+            群聊房间
+          </span>
+          <span className="truncate text-sm text-midground">
+            {activeRoom === "wealth-lab"
+              ? "财富实验室群：线上赚钱、小工具、小游戏、小程序"
+              : "默认聊天：通用 Hermes 助手"}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            ghost
+            type="button"
+            onClick={() => switchRoom("default")}
+            aria-pressed={activeRoom === "default"}
+            className={cn(
+              "h-8 border px-2.5 text-xs tracking-wide",
+              activeRoom === "default"
+                ? "border-current bg-midground/10 text-midground"
+                : "border-current/20 text-midground/60 hover:text-midground",
+            )}
+          >
+            默认聊天
+          </Button>
+          <Button
+            ghost
+            type="button"
+            onClick={() => switchRoom("wealth-lab")}
+            aria-pressed={activeRoom === "wealth-lab"}
+            className={cn(
+              "h-8 border px-2.5 text-xs tracking-wide",
+              activeRoom === "wealth-lab"
+                ? "border-current bg-midground/10 text-midground"
+                : "border-current/20 text-midground/60 hover:text-midground",
+            )}
+          >
+            财富实验室群
+          </Button>
+        </div>
+      </div>
 
       {banner && (
         <div className="border border-warning/50 bg-warning/10 text-warning px-3 py-2 text-xs tracking-wide">

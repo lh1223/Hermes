@@ -3214,6 +3214,7 @@ _event_lock = asyncio.Lock()
 def _resolve_chat_argv(
     resume: Optional[str] = None,
     sidecar_url: Optional[str] = None,
+    profile: Optional[str] = None,
 ) -> tuple[list[str], Optional[str], Optional[dict]]:
     """Resolve the argv + cwd + env for the chat PTY.
 
@@ -3242,6 +3243,14 @@ def _resolve_chat_argv(
     # build unchanged for native CLI usage; only disable mouse tracking for
     # the dashboard PTY path.
     env.setdefault("HERMES_TUI_DISABLE_MOUSE", "1")
+
+    if profile:
+        from hermes_cli.profiles import normalize_profile_name, resolve_profile_env
+
+        profile_name = normalize_profile_name(profile)
+        env["HERMES_HOME"] = resolve_profile_env(profile_name)
+        env["HERMES_PROFILE"] = profile_name
+        env["HERMES_PROFILE_NAME"] = profile_name
 
     if resume:
         latest_resume, _latest_path = _session_latest_descendant(resume)
@@ -3323,14 +3332,23 @@ async def pty_ws(ws: WebSocket) -> None:
 
     # --- spawn PTY ------------------------------------------------------
     resume = ws.query_params.get("resume") or None
+    profile = ws.query_params.get("profile") or None
     channel = _channel_or_close_code(ws)
     sidecar_url = _build_sidecar_url(channel) if channel else None
 
     try:
-        argv, cwd, env = _resolve_chat_argv(resume=resume, sidecar_url=sidecar_url)
+        argv, cwd, env = _resolve_chat_argv(
+            resume=resume,
+            sidecar_url=sidecar_url,
+            profile=profile,
+        )
     except SystemExit as exc:
         # _make_tui_argv calls sys.exit(1) when node/npm is missing.
         await ws.send_text(f"\r\n\x1b[31mChat unavailable: {exc}\x1b[0m\r\n")
+        await ws.close(code=1011)
+        return
+    except (ValueError, FileNotFoundError) as exc:
+        await ws.send_text(f"\r\n\x1b[31mChat profile unavailable: {exc}\x1b[0m\r\n")
         await ws.close(code=1011)
         return
 
